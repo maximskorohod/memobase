@@ -234,6 +234,33 @@ class TestDownloadAudioApifyKeyMatching:
         with pytest.raises(kb.youtube.YoutubeError, match="no audio URL"):
             kb.youtube.download_audio_apify("abcdefghijk")
 
+    def test_fileUrl_key_is_found(self, kb, monkeypatch):
+        monkeypatch.setattr(
+            kb.youtube, "_apify_run_actor",
+            lambda actor, run_input, **kw: [
+                {"resultType": "file", "fileUrl": "https://apify.example/new.mp3", "durationSeconds": 60}
+            ],
+        )
+        seen = {}
+
+        def fake_safe_get(url, **kw):
+            seen["url"] = url
+            return b"new-mp3-bytes"
+
+        monkeypatch.setattr(kb.youtube, "safe_get", fake_safe_get)
+        audio_bytes, filename = kb.youtube.download_audio_apify("abcdefghijk")
+        assert seen["url"] == "https://apify.example/new.mp3"
+        assert audio_bytes == b"new-mp3-bytes"
+        assert filename == "abcdefghijk.mp3"
+
+    def test_skipped_or_failed_video_raises_with_reason(self, kb, monkeypatch):
+        monkeypatch.setattr(
+            kb.youtube, "_apify_run_actor",
+            lambda actor, run_input, **kw: [{"resultType": "error", "errorMessage": "Video unavailable"}],
+        )
+        with pytest.raises(kb.youtube.YoutubeError, match="Video unavailable"):
+            kb.youtube.download_audio_apify("abcdefghijk")
+
 
 # --- tool handlers ----------------------------------------------------------
 

@@ -15,7 +15,7 @@ Final role split (decided/verified live on 2026-07-06):
     signal (not a reason to try the next provider for the same video), and
     routes to the audio+STT fallback instead. See :func:`get_transcript`.
   * **Audio fallback** (no captions from either transcript provider) ->
-    Apify ``lurkapi/youtube-to-mp3-audio-downloader`` (pay-on-success) ->
+    Apify ``johnvc/youtube-download-api`` (pay-on-success) ->
     the downloaded audio goes through ``stt.py``'s Groq/Gemini ladder.
 
 Every chunk built from a transcript/STT segment carries its timecode as
@@ -86,7 +86,7 @@ APIFY_BASE = "https://api.apify.com/v2"
 
 APIFY_CHANNEL_ACTOR = "streamers~youtube-channel-scraper"
 APIFY_TRANSCRIPT_ACTOR = "supreme_coder~youtube-transcript-scraper"
-APIFY_AUDIO_ACTOR = "lurkapi~youtube-to-mp3-audio-downloader"
+APIFY_AUDIO_ACTOR = "johnvc~youtube-download-api"
 
 DEFAULT_TRANSCRIPT_PROVIDERS = ["scrapecreators", "apify"]
 DEFAULT_MAX_CHANNEL_VIDEOS = 200  # memobase.youtube.max_videos — hard cap per channel ingest
@@ -100,7 +100,7 @@ _RETRYABLE_STATUS = (429, 500, 502, 503, 504)
 # pre-ingest cost estimate shown to the owner, never for billing.
 _APIFY_CHANNEL_LISTING_USD_PER_1000 = 0.50
 _APIFY_TRANSCRIPT_USD_PER_1000 = 0.50
-_APIFY_AUDIO_USD_PER_1000_MINUTES = 2.00
+_APIFY_AUDIO_USD_PER_1000_MINUTES = 0.01
 _SC_CREDIT_USD = 0.0  # 1000 free credits/once; treated as $0 marginal cost in the estimate
 
 
@@ -726,14 +726,17 @@ AUDIO_DOWNLOAD_DEADLINE_S = 1800.0
 
 
 def download_audio_apify(video_id: str, *, dest_dir: Optional[str] = None) -> Tuple[Any, str]:
-    """Download this video's audio via ``lurkapi/youtube-to-mp3-audio-downloader``
+    """Download this video's audio via ``johnvc/youtube-download-api``
     (pay-on-success). Returns ``(audio_bytes, suggested_filename)``. Raises
     :class:`YoutubeError` on any failure — caller (:func:`extract_video`)
     treats that as a final, honest "could not transcribe" skip reason."""
-    items = _apify_run_actor(APIFY_AUDIO_ACTOR, {"videoUrls": [video_watch_url(video_id)]})
+    items = _apify_run_actor(
+        APIFY_AUDIO_ACTOR,
+        {"videoUrls": [video_watch_url(video_id)], "format": "audio", "audioFormat": "mp3"},
+    )
     if items:
         try:
-            minutes = float(items[0].get("duration") or 0) / 60.0
+            minutes = float(items[0].get("durationSeconds") or 0) / 60.0
         except (TypeError, ValueError):
             minutes = 0.0
         # Duration unknown up front: charge the same 12-minute assumption the
@@ -742,14 +745,18 @@ def download_audio_apify(video_id: str, *, dest_dir: Optional[str] = None) -> Tu
     if not items:
         raise YoutubeError(f"Apify audio actor returned no items for video {video_id}")
     item = items[0]
-    # CONFIRMED live 2026-07-15 (real actor JSON) -- the actual key is
-    # `audioFileUrl`; the other three were never-verified guesses that never
-    # matched a real response, so the whole STT audio fallback unconditionally
-    # raised "has no audio URL" below. Kept as fallback keys in case the actor
-    # changes shape again; module-level LIVE-UNVERIFIED caveat still applies
-    # to the rest of this actor's assumptions.
+    # The actor marks each row with resultType ("file", "skipped" or "error")
+    # and puts the link in `fileUrl`. The older keys stay as fallbacks in case
+    # the actor changes shape again; the module-level LIVE-UNVERIFIED caveat
+    # still applies to the rest of this actor's assumptions.
+    if item.get("resultType") in ("skipped", "error"):
+        raise YoutubeError(
+            f"Apify audio actor could not fetch video {video_id}: "
+            f"{item.get('errorMessage') or item.get('error') or item.get('resultType')}"
+        )
     audio_url = (
-        item.get("audioFileUrl") or item.get("mp3Url") or item.get("audioUrl") or item.get("downloadUrl")
+        item.get("fileUrl") or item.get("audioFileUrl") or item.get("mp3Url") or item.get("audioUrl")
+        or item.get("downloadUrl")
     )
     if not audio_url:
         logger.debug("Apify audio actor item without audio URL: %r", item)
