@@ -734,26 +734,26 @@ def download_audio_apify(video_id: str, *, dest_dir: Optional[str] = None) -> Tu
         APIFY_AUDIO_ACTOR,
         {"videoUrls": [video_watch_url(video_id)], "format": "audio", "audioFormat": "mp3"},
     )
-    if items:
-        try:
-            minutes = float(items[0].get("durationSeconds") or 0) / 60.0
-        except (TypeError, ValueError):
-            minutes = 0.0
-        # Duration unknown up front: charge the same 12-minute assumption the
-        # channel estimate uses.
-        ledger.note_external_call("apify", "audio_download", minutes or 12.0)
     if not items:
         raise YoutubeError(f"Apify audio actor returned no items for video {video_id}")
     item = items[0]
     # The actor marks each row with resultType ("file", "skipped" or "error")
-    # and puts the link in `fileUrl`. The older keys stay as fallbacks in case
-    # the actor changes shape again; the module-level LIVE-UNVERIFIED caveat
-    # still applies to the rest of this actor's assumptions.
+    # and puts the link in `fileUrl`. Skipped and failed rows aren't charged,
+    # so reject them before recording any spend. The older keys stay as
+    # fallbacks in case the actor changes shape again; the module-level
+    # LIVE-UNVERIFIED caveat still applies to the rest of this actor's assumptions.
     if item.get("resultType") in ("skipped", "error"):
         raise YoutubeError(
             f"Apify audio actor could not fetch video {video_id}: "
             f"{item.get('errorMessage') or item.get('error') or item.get('resultType')}"
         )
+    try:
+        minutes = float(item.get("durationSeconds") or 0) / 60.0
+    except (TypeError, ValueError):
+        minutes = 0.0
+    # Duration unknown up front: charge the same 12-minute assumption the
+    # channel estimate uses.
+    ledger.note_external_call("apify", "audio_download", minutes or 12.0)
     audio_url = (
         item.get("fileUrl") or item.get("audioFileUrl") or item.get("mp3Url") or item.get("audioUrl")
         or item.get("downloadUrl")

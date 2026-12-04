@@ -258,8 +258,11 @@ class TestDownloadAudioApifyKeyMatching:
             kb.youtube, "_apify_run_actor",
             lambda actor, run_input, **kw: [{"resultType": "error", "errorMessage": "Video unavailable"}],
         )
+        spend = []
+        monkeypatch.setattr(kb.youtube.ledger, "note_external_call", lambda *a, **k: spend.append(a))
         with pytest.raises(kb.youtube.YoutubeError, match="Video unavailable"):
             kb.youtube.download_audio_apify("abcdefghijk")
+        assert spend == []
 
 
 # --- tool handlers ----------------------------------------------------------

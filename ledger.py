@@ -52,7 +52,7 @@ _PRICING_USD: dict = {
     # Apify actors (pay-per-result; same figures as youtube.estimate_channel_cost_usd)
     ("apify", "channel_list"): 0.0005,   # $ per listed video
     ("apify", "transcript"): 0.0005,     # $ per video transcript
-    ("apify", "audio_download"): 0.002,  # $ per audio minute
+    ("apify", "audio_download"): 0.00001,  # $ per audio minute
     ("scrapecreators", "request"): 0.0,  # credit-based; recorded for visibility only
     # STT, $ per second of audio
     ("groq", "stt"): 0.04 / 3600.0,      # whisper-large-v3-turbo, $0.04/hour
